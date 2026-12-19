@@ -6,6 +6,7 @@
 <title>PocketPal — Expense Tracker</title>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;1,9..40,400&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
 :root {
   --navy: #1a1a2e;
@@ -695,17 +696,61 @@ body {
 
 <div class="app-shell" id="app">
 
-  <!-- ══ LOGIN ══ -->
-  <div class="login-screen" id="loginScreen">
-    <div class="login-logo">💸</div>
-    <div class="login-title">PocketPal</div>
-    <div class="login-sub">Track every rupee.<br>Spend with intent.</div>
-    <div class="login-card">
-      <label class="login-label">Your name</label>
-      <input class="pp-input" id="nameInput" placeholder="e.g. Rahul" style="margin-bottom:0" autocomplete="off" />
-      <button class="login-btn" onclick="doLogin()">Get Started →</button>
-    </div>
+<!-- ══ LOGIN ══ -->
+<div class="login-screen" id="loginScreen">
+  <div class="login-logo">💸</div>
+  <div class="login-title">PocketPal</div>
+  <div class="login-sub">
+    Track every rupee.<br>
+    Spend with intent.
   </div>
+
+  <div class="login-card">
+    <h3 id="authHeading" style="margin-bottom:20px;text-align:left;">
+      Welcome Back!
+    </h3>
+
+    <div id="nameField" style="display:none;margin-bottom:14px;">
+      <label class="login-label">Your Name</label>
+      <input class="pp-input" id="nameInput"
+        type="text" placeholder="Enter your name"
+        autocomplete="name">
+    </div>
+
+    <div style="margin-bottom:14px;">
+      <label class="login-label">Email Address</label>
+      <input class="pp-input" id="emailInput"
+        type="email" placeholder="Enter your email"
+        autocomplete="email">
+    </div>
+
+    <div>
+      <label class="login-label">Password</label>
+      <input class="pp-input" id="passwordInput"
+        type="password" placeholder="Enter your password"
+        autocomplete="current-password">
+    </div>
+
+    <button class="login-btn" id="authSubmitBtn"
+      onclick="handleAuth()">
+      Login →
+    </button>
+
+    <button type="button" onclick="toggleAuthMode()"
+      style="background:none;border:none;margin-top:18px;color:var(--navy);font-size:13px;cursor:pointer;">
+      New to PocketPal? Create Account
+    </button>
+
+    <button type="button" onclick="resetPassword()"
+      style="background:none;border:none;margin-top:12px;color:var(--muted2);font-size:12px;cursor:pointer;">
+      Forgot Password?
+    </button>
+
+    <p id="authMessage"
+      style="font-size:12px;margin-top:14px;color:var(--red);line-height:1.5;">
+    </p>
+  </div>
+</div>
 
   <!-- ══ MAIN APP ══ -->
   <div id="mainApp" style="display:none; flex-direction:column; flex:1;">
@@ -943,13 +988,38 @@ body {
 <div class="toast" id="toast"></div>
 
 <script>
+
+/* ═══════════════════════════════
+   SUPABASE CONFIGURATION
+═══════════════════════════════ */
+const SUPABASE_URL = 'https://rypyvmhynmiwmlghafic.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_R4kyfvBizhcqCmHB2OgwBA_5R5H-7Gq';
+
+const supabaseClient = window.supabase.createClient(
+  SUPABASE_URL,
+  SUPABASE_KEY
+);
+
+// ── API URL ────────────────────────────────────────────────────────────────
+// LOCAL DEV:  keep the localhost line uncommented, comment out the Render line.
+// PRODUCTION: comment out localhost, uncomment and update the Render line.
+// Replace YOUR_RENDER_APP_NAME with the actual service name from your Render
+// dashboard (e.g. https://pocketpal-api.onrender.com/api/expenses).
+// ───────────────────────────────────────────────────────────────────────────
+const API_URL = 'http://localhost:5000/api/expenses';
+// const API_URL = 'https://YOUR_RENDER_APP_NAME.onrender.com/api/expenses';
+
 /* ═══════════════════════════════
    STATE
 ═══════════════════════════════ */
-let user = '', expenses = [], budget = 0;
+let user = '';
+let currentUser = null;
+let expenses = [];
+let budget = 0;
 let amountStr = '0';
 let selectedCat = 'Food';
 let donutChart = null;
+let isSignupMode = false;
 
 const CAT_META = {
   Food:   { icon: '🍔', bg: '#fff3e0', color: '#ff7043' },
@@ -963,37 +1033,271 @@ const CAT_META = {
 };
 
 /* ═══════════════════════════════
-   LOGIN / LOGOUT
+   AUTHENTICATION MODE
 ═══════════════════════════════ */
-function doLogin() {
-  const n = document.getElementById('nameInput').value.trim();
-  if (!n) { showToast('Please enter your name'); return; }
-  user = n;
-  const saved = JSON.parse(localStorage.getItem('pp_' + user) || 'null') || { expenses: [], budget: 0 };
-  expenses = saved.expenses || [];
-  budget = saved.budget || 0;
+function toggleAuthMode() {
+  isSignupMode = !isSignupMode;
+
+  document.getElementById('authHeading').textContent =
+    isSignupMode ? 'Create Account' : 'Welcome Back!';
+
+  document.getElementById('nameField').style.display =
+    isSignupMode ? 'block' : 'none';
+
+  document.getElementById('authSubmitBtn').textContent =
+    isSignupMode ? 'Create Account →' : 'Login →';
+
+  document.querySelector('.login-card button[onclick="toggleAuthMode()"]').textContent =
+    isSignupMode
+      ? 'Already have an account? Login'
+      : 'New to PocketPal? Create Account';
+
+  document.getElementById('passwordInput').autocomplete =
+    isSignupMode ? 'new-password' : 'current-password';
+
+  document.getElementById('authMessage').textContent = '';
+}
+
+/* ═══════════════════════════════
+   LOGIN / SIGNUP
+═══════════════════════════════ */
+async function handleAuth() {
+  const email = document.getElementById('emailInput').value.trim();
+  const password = document.getElementById('passwordInput').value;
+  const name = document.getElementById('nameInput').value.trim();
+  const message = document.getElementById('authMessage');
+  const button = document.getElementById('authSubmitBtn');
+
+  message.textContent = '';
+
+  if (!email || !password) {
+    message.textContent = 'Please enter your email and password.';
+    return;
+  }
+
+  if (isSignupMode && !name) {
+    message.textContent = 'Please enter your name.';
+    return;
+  }
+
+  if (password.length < 6) {
+    message.textContent = 'Password must contain at least 6 characters.';
+    return;
+  }
+
+  button.disabled = true;
+  button.textContent = 'Please wait...';
+
+  try {
+    let result;
+
+    if (isSignupMode) {
+      result = await supabaseClient.auth.signUp({
+        email,
+        password,
+        options: {
+          data: {
+            full_name: name
+          }
+        }
+      });
+    } else {
+      result = await supabaseClient.auth.signInWithPassword({
+        email,
+        password
+      });
+    }
+
+    if (result.error) throw result.error;
+
+    if (isSignupMode && !result.data.session) {
+      message.style.color = '#15803d';
+      message.textContent =
+        'Account created! Please check your email and confirm your account, then log in.';
+      return;
+    }
+
+    const session = result.data.session;
+
+    if (session) {
+      await initializeApp(session);
+    }
+
+  } catch (error) {
+    message.style.color = 'var(--red)';
+    message.textContent = error.message || 'Authentication failed.';
+  } finally {
+    button.disabled = false;
+    button.textContent = isSignupMode
+      ? 'Create Account →'
+      : 'Login →';
+  }
+}
+
+/* ═══════════════════════════════
+   FORGOT PASSWORD
+═══════════════════════════════ */
+async function resetPassword() {
+  const email = document.getElementById('emailInput').value.trim();
+  const message = document.getElementById('authMessage');
+
+  if (!email) {
+    message.textContent = 'Enter your email address first.';
+    return;
+  }
+
+  try {
+    const { error } =
+      await supabaseClient.auth.resetPasswordForEmail(email);
+
+    if (error) throw error;
+
+    message.style.color = '#15803d';
+    message.textContent =
+      'Password reset email sent. Please check your inbox.';
+
+  } catch (error) {
+    message.style.color = 'var(--red)';
+    message.textContent = error.message;
+  }
+}
+
+/* ═══════════════════════════════
+   SESSION INITIALIZATION
+═══════════════════════════════ */
+async function checkSession() {
+  const { data, error } = await supabaseClient.auth.getSession();
+
+  if (error) {
+    console.error('Session error:', error);
+    return;
+  }
+
+  if (data.session) {
+    await initializeApp(data.session);
+  }
+}
+
+async function initializeApp(session) {
+  currentUser = session.user;
+
+  user =
+    currentUser.user_metadata?.full_name ||
+    currentUser.email.split('@')[0];
+
+  const budgetKey = 'pp_budget_' + currentUser.id;
+  budget = Number(localStorage.getItem(budgetKey)) || 0;
+
   document.getElementById('loginScreen').style.display = 'none';
   document.getElementById('mainApp').style.display = 'flex';
+
   document.getElementById('greetName').textContent = user + ' ✦';
-  document.getElementById('avatarEl').textContent = user[0].toUpperCase();
-  document.getElementById('settingsUser').textContent = user;
-  if (budget) document.getElementById('budgetSettingInput').value = budget;
+  document.getElementById('avatarEl').textContent =
+    user.charAt(0).toUpperCase();
+
+  document.getElementById('settingsUser').textContent =
+    currentUser.email;
+
+  document.getElementById('budgetSettingInput').value =
+    budget || '';
+
+  await loadExpenses();
+
   renderHome();
   renderAnalytics();
 }
 
-function doLogout() {
-  user = ''; expenses = []; budget = 0;
-  document.getElementById('mainApp').style.display = 'none';
-  document.getElementById('loginScreen').style.display = 'flex';
-  document.getElementById('nameInput').value = '';
+/* ═══════════════════════════════
+   BACKEND API REQUEST
+═══════════════════════════════ */
+async function apiRequest(url, options = {}) {
+  const { data, error } = await supabaseClient.auth.getSession();
+
+  if (error || !data.session) {
+    throw new Error('Your session has expired. Please log in again.');
+  }
+
+  const response = await fetch(url, {
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': 'Bearer ' + data.session.access_token,
+      ...(options.headers || {})
+    }
+  });
+
+  const result = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    throw new Error(result.message || 'Something went wrong.');
+  }
+
+  return result;
 }
 
 /* ═══════════════════════════════
-   SAVE
+   LOAD USER EXPENSES
+═══════════════════════════════ */
+async function loadExpenses() {
+  try {
+    const data = await apiRequest(API_URL);
+
+    expenses = data.map(item => ({
+      id: item.id,
+      amount: Number(item.amount),
+      category: item.category,
+      note:
+        item.title === item.category + ' expense'
+          ? ''
+          : item.title,
+      date: item.created_at
+    }));
+
+  } catch (error) {
+    console.error('Loading expenses:', error);
+    showToast('Could not load expenses: ' + error.message);
+    expenses = [];
+  }
+}
+
+/* ═══════════════════════════════
+   LOGOUT
+═══════════════════════════════ */
+async function doLogout() {
+  try {
+    const { error } = await supabaseClient.auth.signOut();
+
+    if (error) throw error;
+
+    user = '';
+    currentUser = null;
+    expenses = [];
+    budget = 0;
+
+    document.getElementById('mainApp').style.display = 'none';
+    document.getElementById('loginScreen').style.display = 'flex';
+
+    document.getElementById('emailInput').value = '';
+    document.getElementById('passwordInput').value = '';
+    document.getElementById('nameInput').value = '';
+
+    showToast('Logged out successfully');
+
+  } catch (error) {
+    showToast(error.message);
+  }
+}
+
+/* ═══════════════════════════════
+   BUDGET SAVE
 ═══════════════════════════════ */
 function save() {
-  localStorage.setItem('pp_' + user, JSON.stringify({ expenses, budget }));
+  if (!currentUser) return;
+
+  localStorage.setItem(
+    'pp_budget_' + currentUser.id,
+    String(budget)
+  );
 }
 
 /* ═══════════════════════════════
@@ -1004,14 +1308,21 @@ const SCREENS = ['home', 'add', 'analytics', 'history', 'settings'];
 function switchScreen(id) {
   SCREENS.forEach(s => {
     document.getElementById(s + 'Screen').classList.remove('active');
-    const n = document.getElementById('nav-' + s);
-    if (n) n.classList.remove('active');
-  });
-  document.getElementById(id + 'Screen').classList.add('active');
-  const n = document.getElementById('nav-' + id);
-  if (n) n.classList.add('active');
 
-  if (id === 'add') { amountStr = '0'; updateAmountDisplay(); }
+    const nav = document.getElementById('nav-' + s);
+    if (nav) nav.classList.remove('active');
+  });
+
+  document.getElementById(id + 'Screen').classList.add('active');
+
+  const nav = document.getElementById('nav-' + id);
+  if (nav) nav.classList.add('active');
+
+  if (id === 'add') {
+    amountStr = '0';
+    updateAmountDisplay();
+  }
+
   if (id === 'analytics') renderAnalytics();
   if (id === 'history') renderHistory();
 }
@@ -1021,27 +1332,39 @@ function switchScreen(id) {
 ═══════════════════════════════ */
 function numpadTap(k) {
   if (k === '⌫') {
-    amountStr = amountStr.length > 1 ? amountStr.slice(0, -1) : '0';
+    amountStr =
+      amountStr.length > 1 ? amountStr.slice(0, -1) : '0';
+
   } else if (k === '.') {
     if (!amountStr.includes('.')) amountStr += '.';
+
   } else {
-    if (amountStr === '0') amountStr = k;
-    else if (amountStr.split('.')[1]?.length >= 2) return;
-    else amountStr += k;
+    if (amountStr === '0') {
+      amountStr = k;
+    } else if (amountStr.split('.')[1]?.length >= 2) {
+      return;
+    } else {
+      amountStr += k;
+    }
   }
+
   updateAmountDisplay();
 }
 
 function updateAmountDisplay() {
   document.getElementById('amountDisplay').textContent = amountStr;
-  document.getElementById('submitBtn').disabled = parseFloat(amountStr) <= 0;
+  document.getElementById('submitBtn').disabled =
+    parseFloat(amountStr) <= 0;
 }
 
 /* ═══════════════════════════════
    CATEGORY SELECT
 ═══════════════════════════════ */
 function selectCat(el) {
-  document.querySelectorAll('.cat-btn').forEach(b => b.classList.remove('active'));
+  document.querySelectorAll('.cat-btn').forEach(b =>
+    b.classList.remove('active')
+  );
+
   el.classList.add('active');
   selectedCat = el.dataset.cat;
 }
@@ -1049,59 +1372,142 @@ function selectCat(el) {
 /* ═══════════════════════════════
    ADD EXPENSE
 ═══════════════════════════════ */
-function addExpense() {
+async function addExpense() {
   const amt = parseFloat(amountStr);
+
   if (!amt || amt <= 0) return;
+
   const note = document.getElementById('noteInput').value.trim();
-  expenses.push({
-    amount: amt,
-    category: selectedCat,
-    note: note || '',
-    date: new Date().toISOString(),
-  });
-  save();
-  showToast('Expense added ✅');
-  document.getElementById('noteInput').value = '';
-  amountStr = '0';
-  updateAmountDisplay();
-  renderHome();
-  switchScreen('home');
+
+  const button = document.getElementById('submitBtn');
+  button.disabled = true;
+  button.textContent = 'Saving...';
+
+  try {
+    const result = await apiRequest(API_URL, {
+      method: 'POST',
+      body: JSON.stringify({
+        title: note || selectedCat + ' expense',
+        amount: amt,
+        category: selectedCat
+      })
+    });
+
+    const item = result.expense;
+
+    expenses.push({
+      id: item.id,
+      amount: Number(item.amount),
+      category: item.category,
+      note:
+        item.title === item.category + ' expense'
+          ? ''
+          : item.title,
+      date: item.created_at
+    });
+
+    showToast('Expense added ✅');
+
+    document.getElementById('noteInput').value = '';
+    amountStr = '0';
+
+    updateAmountDisplay();
+    renderHome();
+    switchScreen('home');
+
+  } catch (error) {
+    showToast('Could not save: ' + error.message);
+  } finally {
+    button.textContent = 'Add Expense →';
+    button.disabled = parseFloat(amountStr) <= 0;
+  }
 }
 
 /* ═══════════════════════════════
    BUDGET
 ═══════════════════════════════ */
 function saveBudget() {
-  const v = parseFloat(document.getElementById('budgetSettingInput').value);
-  if (!v || v <= 0) { showToast('Enter a valid budget'); return; }
-  budget = v;
+  const value = parseFloat(
+    document.getElementById('budgetSettingInput').value
+  );
+
+  if (!value || value <= 0) {
+    showToast('Enter a valid budget');
+    return;
+  }
+
+  budget = value;
   save();
-  showToast('Budget set to ₹' + v + ' 🎯');
+
+  showToast('Budget set to ₹' + value + ' 🎯');
   renderHome();
 }
 
-function showBudgetPrompt() { switchScreen('settings'); }
+function showBudgetPrompt() {
+  switchScreen('settings');
+}
 
 /* ═══════════════════════════════
-   DELETE
+   DELETE EXPENSE
 ═══════════════════════════════ */
-function deleteExpense(i) {
-  expenses.splice(i, 1);
-  save();
-  renderHome();
-  renderHistory();
-  showToast('Removed');
+async function deleteExpense(i) {
+  const expense = expenses[i];
+
+  if (!expense || !expense.id) {
+    showToast('Expense ID not found');
+    return;
+  }
+
+  try {
+    await apiRequest(API_URL + '/' + expense.id, {
+      method: 'DELETE'
+    });
+
+    expenses.splice(i, 1);
+
+    renderHome();
+    renderHistory();
+
+    showToast('Expense removed');
+
+  } catch (error) {
+    showToast('Could not delete: ' + error.message);
+  }
 }
 
 /* ═══════════════════════════════
    CLEAR ALL
 ═══════════════════════════════ */
-function clearAll() {
-  if (!confirm('Clear all expense data? This cannot be undone.')) return;
-  expenses = []; budget = 0;
-  save();
-  renderHome();
-  showToast('Data cleared');
+async function clearAll() {
+  if (!confirm('Clear all expense data? This cannot be undone.')) {
+    return;
+  }
+
+  try {
+    for (const expense of [...expenses]) {
+      await apiRequest(API_URL + '/' + expense.id, {
+        method: 'DELETE'
+      });
+    }
+
+    expenses = [];
+    budget = 0;
+    save();
+
+    renderHome();
+    renderHistory();
+    renderAnalytics();
+
+    document.getElementById('budgetSettingInput').value = '';
+
+    showToast('Data cleared');
+
+  } catch (error) {
+    showToast('Could not clear all data: ' + error.message);
+    await loadExpenses();
+    renderHome();
+    renderHistory();
+  }
 }
 
 /* ═══════════════════════════════
@@ -1109,78 +1515,129 @@ function clearAll() {
 ═══════════════════════════════ */
 function renderHome() {
   const today = new Date().toDateString();
-  const todayExp = expenses.filter(e => new Date(e.date).toDateString() === today);
-  const todayTotal = todayExp.reduce((s, e) => s + e.amount, 0);
 
-  document.getElementById('todayTotalDisplay').textContent = '₹ ' + fmt(todayTotal);
+  const todayExp = expenses.filter(e =>
+    new Date(e.date).toDateString() === today
+  );
+
+  const todayTotal = todayExp.reduce(
+    (sum, e) => sum + e.amount, 0
+  );
+
+  document.getElementById('todayTotalDisplay').textContent =
+    '₹ ' + fmt(todayTotal);
 
   if (budget > 0) {
     const remaining = budget - todayTotal;
     const pct = Math.min(todayTotal / budget * 100, 100);
-    document.getElementById('budgetDisplay').textContent = '₹ ' + fmt(budget);
+
+    document.getElementById('budgetDisplay').textContent =
+      '₹ ' + fmt(budget);
 
     const remEl = document.getElementById('remainingDisplay');
     remEl.textContent = '₹ ' + fmt(Math.max(remaining, 0));
-    remEl.className = 'stat-box-val ' + (remaining < 0 ? 'red' : remaining < budget * 0.2 ? 'amber' : 'green');
+
+    remEl.className = 'stat-box-val ' +
+      (remaining < 0 ? 'red' :
+       remaining < budget * 0.2 ? 'amber' : 'green');
 
     const fill = document.getElementById('progressFill');
     fill.style.width = pct + '%';
-    fill.className = 'progress-fill ' + (pct >= 100 ? 'high' : pct >= 70 ? 'mid' : 'low');
+    fill.className = 'progress-fill ' +
+      (pct >= 100 ? 'high' : pct >= 70 ? 'mid' : 'low');
 
     const tagEl = document.getElementById('budgetTag');
     tagEl.textContent = Math.round(pct) + '% used';
-    tagEl.style.background = pct >= 100 ? '#fef2f2' : pct >= 70 ? '#fef9ec' : '#f0fdf4';
-    tagEl.style.color = pct >= 100 ? '#b91c1c' : pct >= 70 ? '#b07d1a' : '#15803d';
 
-    document.getElementById('budgetFrac').textContent = '₹' + fmt(todayTotal) + ' / ₹' + fmt(budget);
-    document.getElementById('budgetMax').textContent = '₹' + fmt(budget);
+    tagEl.style.background =
+      pct >= 100 ? '#fef2f2' :
+      pct >= 70 ? '#fef9ec' : '#f0fdf4';
 
-    // Insight
+    tagEl.style.color =
+      pct >= 100 ? '#b91c1c' :
+      pct >= 70 ? '#b07d1a' : '#15803d';
+
+    document.getElementById('budgetFrac').textContent =
+      '₹' + fmt(todayTotal) + ' / ₹' + fmt(budget);
+
+    document.getElementById('budgetMax').textContent =
+      '₹' + fmt(budget);
+
     let icon, title, body;
+
     if (todayTotal === 0) {
-      icon = '💡'; title = 'No spending yet'; body = 'Your budget is fully intact. Have a great day!';
+      icon = '💡';
+      title = 'No spending yet';
+      body = 'Your budget is fully intact. Have a great day!';
+
     } else if (pct < 50) {
-      icon = '💰'; title = 'Spending well!'; body = `Only ${Math.round(pct)}% used. You've saved ₹${fmt(remaining)} so far.`;
+      icon = '💰';
+      title = 'Spending well!';
+      body = `Only ${Math.round(pct)}% used. You've saved ₹${fmt(remaining)} so far.`;
+
     } else if (pct < 85) {
-      icon = '⚡'; title = 'Getting close'; body = `₹${fmt(remaining)} left for today. Spend mindfully!`;
+      icon = '⚡';
+      title = 'Getting close';
+      body = `₹${fmt(remaining)} left for today. Spend mindfully!`;
+
     } else if (pct < 100) {
-      icon = '⚠️'; title = 'Almost at limit'; body = `Only ₹${fmt(remaining)} remaining. You've used ${Math.round(pct)}%.`;
+      icon = '⚠️';
+      title = 'Almost at limit';
+      body = `Only ₹${fmt(remaining)} remaining. You've used ${Math.round(pct)}%.`;
+
     } else {
-      icon = '🚨'; title = 'Budget exceeded'; body = `You've overspent by ₹${fmt(-remaining)} today.`;
+      icon = '🚨';
+      title = 'Budget exceeded';
+      body = `You've overspent by ₹${fmt(-remaining)} today.`;
     }
+
     document.getElementById('insightIcon').textContent = icon;
     document.getElementById('insightTitle').textContent = title;
     document.getElementById('insightBody').textContent = body;
+
   } else {
     document.getElementById('budgetDisplay').textContent = '₹ —';
     document.getElementById('remainingDisplay').textContent = '₹ —';
-    document.getElementById('budgetFrac').textContent = 'Tap 🎯 to set a budget';
+    document.getElementById('budgetFrac').textContent =
+      'Tap 🎯 to set a budget';
     document.getElementById('budgetMax').textContent = '—';
+
+    document.getElementById('progressFill').style.width = '0%';
+    document.getElementById('budgetTag').textContent = '—';
   }
 
-  // Expense list (today only)
   const list = document.getElementById('expenseList');
   list.innerHTML = '';
+
   if (todayExp.length === 0) {
-    list.innerHTML = '<div class="empty-state">No expenses yet today 👍</div>';
+    list.innerHTML =
+      '<div class="empty-state">No expenses yet today 👍</div>';
     return;
   }
-  todayExp.forEach((e, idx) => {
+
+  todayExp.forEach(e => {
     const realIdx = expenses.indexOf(e);
     const m = CAT_META[e.category] || CAT_META.Others;
     const d = new Date(e.date);
-    const timeStr = d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+
+    const timeStr = d.toLocaleTimeString('en-IN', {
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+
     const div = document.createElement('div');
     div.className = 'expense-item';
+
     div.innerHTML = `
       <div class="cat-icon" style="background:${m.bg}">${m.icon}</div>
       <div class="exp-info">
-        <div class="exp-name">${e.category}${e.note ? ' · ' + e.note : ''}</div>
+        <div class="exp-name">${escapeHTML(e.category)}${e.note ? ' · ' + escapeHTML(e.note) : ''}</div>
         <div class="exp-time">${timeStr}</div>
       </div>
       <div class="exp-amount">−₹${fmt(e.amount)}</div>
       <button class="delete-btn" onclick="deleteExpense(${realIdx})">✕</button>
     `;
+
     list.appendChild(div);
   });
 }
@@ -1191,27 +1648,44 @@ function renderHome() {
 function renderHistory() {
   const list = document.getElementById('historyList');
   list.innerHTML = '';
+
   if (expenses.length === 0) {
-    list.innerHTML = '<div class="empty-state">No expenses recorded yet</div>';
+    list.innerHTML =
+      '<div class="empty-state">No expenses recorded yet</div>';
     return;
   }
+
   const sorted = [...expenses].reverse();
+
   sorted.forEach((e, idx) => {
     const realIdx = expenses.length - 1 - idx;
     const m = CAT_META[e.category] || CAT_META.Others;
     const d = new Date(e.date);
-    const dateStr = d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) + ' · ' + d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+
+    const dateStr =
+      d.toLocaleDateString('en-IN', {
+        day: 'numeric',
+        month: 'short'
+      }) +
+      ' · ' +
+      d.toLocaleTimeString('en-IN', {
+        hour: '2-digit',
+        minute: '2-digit'
+      });
+
     const div = document.createElement('div');
     div.className = 'expense-item';
+
     div.innerHTML = `
       <div class="cat-icon" style="background:${m.bg}">${m.icon}</div>
       <div class="exp-info">
-        <div class="exp-name">${e.category}${e.note ? ' · ' + e.note : ''}</div>
+        <div class="exp-name">${escapeHTML(e.category)}${e.note ? ' · ' + escapeHTML(e.note) : ''}</div>
         <div class="exp-time">${dateStr}</div>
       </div>
       <div class="exp-amount">−₹${fmt(e.amount)}</div>
-      <button class="delete-btn" onclick="deleteExpense(${realIdx});renderHistory()">✕</button>
+      <button class="delete-btn" onclick="deleteExpense(${realIdx})">✕</button>
     `;
+
     list.appendChild(div);
   });
 }
@@ -1221,103 +1695,204 @@ function renderHistory() {
 ═══════════════════════════════ */
 function renderAnalytics() {
   const now = new Date();
-  document.getElementById('analyticsMonth').textContent = now.toLocaleString('en-IN', { month: 'long', year: 'numeric' });
+
+  document.getElementById('analyticsMonth').textContent =
+    now.toLocaleString('en-IN', {
+      month: 'long',
+      year: 'numeric'
+    });
 
   const monthExp = expenses.filter(e => {
     const d = new Date(e.date);
-    return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
+
+    return d.getMonth() === now.getMonth() &&
+      d.getFullYear() === now.getFullYear();
   });
 
-  const total = monthExp.reduce((s, e) => s + e.amount, 0);
-  document.getElementById('monthTotal').textContent = '₹ ' + fmt(total);
+  const total = monthExp.reduce(
+    (sum, e) => sum + e.amount, 0
+  );
+
+  document.getElementById('monthTotal').textContent =
+    '₹ ' + fmt(total);
 
   const days = now.getDate();
-  document.getElementById('dailyAvg').textContent = '₹ ' + fmt(days > 0 ? total / days : 0);
 
-  // Category totals
+  document.getElementById('dailyAvg').textContent =
+    '₹ ' + fmt(days > 0 ? total / days : 0);
+
   const catTotals = {};
-  monthExp.forEach(e => { catTotals[e.category] = (catTotals[e.category] || 0) + e.amount; });
-  const sorted = Object.entries(catTotals).sort((a, b) => b[1] - a[1]);
+
+  monthExp.forEach(e => {
+    catTotals[e.category] =
+      (catTotals[e.category] || 0) + e.amount;
+  });
+
+  const sorted = Object.entries(catTotals)
+    .sort((a, b) => b[1] - a[1]);
+
   const maxVal = sorted[0]?.[1] || 1;
 
-  // Bars
   const barsEl = document.getElementById('catBars');
+
   if (sorted.length === 0) {
-    barsEl.innerHTML = '<div class="empty-state">No data this month</div>';
+    barsEl.innerHTML =
+      '<div class="empty-state">No data this month</div>';
+
   } else {
     barsEl.innerHTML = sorted.map(([cat, val]) => {
       const m = CAT_META[cat] || CAT_META.Others;
       const pct = (val / maxVal * 100).toFixed(1);
-      return `<div class="bar-row">
-        <div class="bar-label">${cat}</div>
-        <div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:${m.color}"></div></div>
-        <div class="bar-val">₹${fmt(val)}</div>
-      </div>`;
+
+      return `
+        <div class="bar-row">
+          <div class="bar-label">${escapeHTML(cat)}</div>
+          <div class="bar-track">
+            <div class="bar-fill"
+              style="width:${pct}%;background:${m.color}">
+            </div>
+          </div>
+          <div class="bar-val">₹${fmt(val)}</div>
+        </div>
+      `;
     }).join('');
   }
 
-  // Smart insight cards
   const insEl = document.getElementById('insightCards');
   insEl.innerHTML = '';
+
   if (sorted.length > 0) {
     const top = sorted[0];
-    const pctTop = total > 0 ? Math.round(top[1] / total * 100) : 0;
-    addInsightCard(insEl, '📈', `${top[0]} is your top spend`, `${pctTop}% of your monthly expenses go to ${top[0]}.`);
+    const pctTop = total > 0
+      ? Math.round(top[1] / total * 100)
+      : 0;
+
+    addInsightCard(
+      insEl,
+      '📈',
+      `${top[0]} is your top spend`,
+      `${pctTop}% of your monthly expenses go to ${top[0]}.`
+    );
   }
+
   if (budget > 0) {
     const saved = budget * days - total;
-    if (saved > 0) addInsightCard(insEl, '💰', `Saved ₹${fmt(saved)} this month`, `vs your ₹${fmt(budget)}/day budget goal.`);
-    else addInsightCard(insEl, '⚠️', `Over budget by ₹${fmt(-saved)}`, `Try to cut back in the remaining days.`);
+
+    if (saved > 0) {
+      addInsightCard(
+        insEl,
+        '💰',
+        `Saved ₹${fmt(saved)} this month`,
+        `vs your ₹${fmt(budget)}/day budget goal.`
+      );
+    } else {
+      addInsightCard(
+        insEl,
+        '⚠️',
+        `Over budget by ₹${fmt(-saved)}`,
+        'Try to cut back in the remaining days.'
+      );
+    }
   }
+
   if (sorted.length === 0) {
-    addInsightCard(insEl, '💡', 'No data yet', 'Start adding expenses to see personalized insights here.');
+    addInsightCard(
+      insEl,
+      '💡',
+      'No data yet',
+      'Start adding expenses to see personalized insights here.'
+    );
   }
 
-  // Donut
-  const labels = sorted.map(([c]) => c);
-  const values = sorted.map(([, v]) => v);
-  const colors = labels.map(c => (CAT_META[c] || CAT_META.Others).color);
+  const labels = sorted.map(([cat]) => cat);
+  const values = sorted.map(([, value]) => value);
+  const colors = labels.map(cat =>
+    (CAT_META[cat] || CAT_META.Others).color
+  );
 
-  if (donutChart) { donutChart.destroy(); donutChart = null; }
+  if (donutChart) {
+    donutChart.destroy();
+    donutChart = null;
+  }
+
   const ctx = document.getElementById('donutChart').getContext('2d');
+
   donutChart = new Chart(ctx, {
     type: 'doughnut',
-    data: { labels, datasets: [{ data: values, backgroundColor: colors, borderWidth: 0, hoverOffset: 4 }] },
+    data: {
+      labels,
+      datasets: [{
+        data: values,
+        backgroundColor: colors,
+        borderWidth: 0,
+        hoverOffset: 4
+      }]
+    },
     options: {
       cutout: '70%',
-      plugins: { legend: { display: false } },
+      plugins: {
+        legend: { display: false }
+      },
       animation: { duration: 600 }
     }
   });
 
-  // Legend
   const legendEl = document.getElementById('donutLegend');
   legendEl.innerHTML = '';
+
   if (labels.length === 0) {
-    legendEl.innerHTML = '<div style="font-size:12px;color:var(--muted)">No data yet</div>';
+    legendEl.innerHTML =
+      '<div style="font-size:12px;color:var(--muted)">No data yet</div>';
     return;
   }
+
   labels.forEach((cat, i) => {
-    const pct = total > 0 ? Math.round(values[i] / total * 100) : 0;
-    legendEl.innerHTML += `<div class="donut-legend-item">
-      <div class="donut-dot" style="background:${colors[i]}"></div>
-      ${cat} — ${pct}%
-    </div>`;
+    const pct = total > 0
+      ? Math.round(values[i] / total * 100)
+      : 0;
+
+    legendEl.innerHTML += `
+      <div class="donut-legend-item">
+        <div class="donut-dot" style="background:${colors[i]}"></div>
+        ${escapeHTML(cat)} — ${pct}%
+      </div>
+    `;
   });
 }
 
+/* ═══════════════════════════════
+   INSIGHT CARD
+═══════════════════════════════ */
 function addInsightCard(parent, icon, title, body) {
   const d = document.createElement('div');
+
   d.className = 'card';
-  d.style.cssText = 'display:flex;align-items:center;gap:12px;padding:12px 14px';
-  const m = Object.values(CAT_META).find(m => m.icon === icon) || { bg: '#fff3e0' };
+  d.style.cssText =
+    'display:flex;align-items:center;gap:12px;padding:12px 14px';
+
   d.innerHTML = `
-    <div class="cat-icon" style="background:#f0f0f0;font-size:18px">${icon}</div>
+    <div class="cat-icon"
+      style="background:#f0f0f0;font-size:18px">${icon}</div>
     <div>
-      <div style="font-size:13px;font-weight:600">${title}</div>
-      <div style="font-size:11px;color:var(--muted);margin-top:2px">${body}</div>
-    </div>`;
+      <div style="font-size:13px;font-weight:600">${escapeHTML(title)}</div>
+      <div style="font-size:11px;color:var(--muted);margin-top:2px">${escapeHTML(body)}</div>
+    </div>
+  `;
+
   parent.appendChild(d);
+}
+
+/* ═══════════════════════════════
+   HTML SAFETY
+═══════════════════════════════ */
+function escapeHTML(value) {
+  return String(value).replace(/[&<>"']/g, char => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  })[char]);
 }
 
 /* ═══════════════════════════════
@@ -1325,22 +1900,52 @@ function addInsightCard(parent, icon, title, body) {
 ═══════════════════════════════ */
 function showToast(msg) {
   const t = document.getElementById('toast');
+
   t.textContent = msg;
   t.classList.add('show');
-  setTimeout(() => t.classList.remove('show'), 2400);
+
+  setTimeout(() => {
+    t.classList.remove('show');
+  }, 2400);
 }
 
 /* ═══════════════════════════════
    UTIL
 ═══════════════════════════════ */
 function fmt(n) {
-  return Number(n).toLocaleString('en-IN', { maximumFractionDigits: 0 });
+  return Number(n).toLocaleString('en-IN', {
+    maximumFractionDigits: 0
+  });
 }
 
-/* ── Enter key on login ── */
-document.getElementById('nameInput').addEventListener('keydown', e => {
-  if (e.key === 'Enter') doLogin();
+/* ═══════════════════════════════
+   ENTER KEY
+═══════════════════════════════ */
+['emailInput', 'passwordInput', 'nameInput'].forEach(id => {
+  document.getElementById(id).addEventListener('keydown', event => {
+    if (event.key === 'Enter') {
+      handleAuth();
+    }
+  });
 });
+
+/* ═══════════════════════════════
+   START APP
+═══════════════════════════════ */
+checkSession();
+
+supabaseClient.auth.onAuthStateChange((event) => {
+  if (event === 'SIGNED_OUT') {
+    user = '';
+    currentUser = null;
+    expenses = [];
+    budget = 0;
+
+    document.getElementById('mainApp').style.display = 'none';
+    document.getElementById('loginScreen').style.display = 'flex';
+  }
+});
+
 </script>
 </body>
 </html>

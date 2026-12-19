@@ -1,0 +1,15 @@
+# ── Secrets – NEVER commit these ──────────────────────────────────────────
+backend/.env
+.env
+
+# ── Dependencies ───────────────────────────────────────────────────────────
+backend/node_modules/
+node_modules/
+
+# ── Backups created during debugging ──────────────────────────────────────
+*.bak
+
+# ── OS / editor noise ─────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+.vscode/
