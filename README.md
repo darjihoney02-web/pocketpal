@@ -1,5 +1,10 @@
 # PocketPal — Smart Expense Tracker
 
+## 🚀 Live Demo
+
+**Try PocketPal here:**  
+👉 https://darjihoney02-web.github.io/pocketpal/
+
 **Track every rupee. Spend with intent.**
 
 PocketPal is a full-stack personal expense tracking application designed to help users record expenses, organize spending, and understand their financial habits through a simple, modern interface.
