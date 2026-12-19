@@ -34,7 +34,7 @@ const ALLOWED_ORIGINS = [
     "http://localhost:3000",
     "http://127.0.0.1:3000",
     // GitHub Pages URL — replace YOUR_GITHUB_USERNAME with your real username
-    "https://YOUR_GITHUB_USERNAME.github.io"
+    "https://darjihoney02-web.github.io"
 ];
 
 app.use(cors({
